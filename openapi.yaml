@@ -1,0 +1,867 @@
+openapi: 3.1.0
+info:
+  title: 个人知识库 REST API
+  version: 1.0.0
+servers:
+  - url: /api/v1
+security:
+  - Session: []
+paths:
+  /auth/csrf:
+    get:
+      summary: 获取 CSRF 令牌
+      operationId: getCsrf
+      security: []
+      responses:
+        '200':
+          description: 请求成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CsrfToken'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /auth/login:
+    post:
+      summary: 登录
+      operationId: login
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Csrf'
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Login'
+      responses:
+        '204':
+          description: 操作成功。
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '415':
+          $ref: '#/components/responses/Error415'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /auth/me:
+    get:
+      summary: 获取当前账号
+      operationId: getCurrentUser
+      responses:
+        '200':
+          description: 请求成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurrentUser'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /auth/logout:
+    post:
+      summary: 退出登录
+      operationId: logout
+      parameters:
+        - $ref: '#/components/parameters/Csrf'
+      responses:
+        '204':
+          description: 操作成功。
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /tree:
+    get:
+      summary: 查询目录树
+      description: 管理视图返回所有目录与文档及节点自身的 visibleInRead。阅读视图仅显示允许阅读的已发布文档及其祖先目录。
+      operationId: getTree
+      parameters:
+        - $ref: '#/components/parameters/View'
+      responses:
+        '200':
+          description: 请求成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Tree'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /directories:
+    post:
+      summary: 创建目录
+      operationId: createDirectory
+      parameters:
+        - $ref: '#/components/parameters/Csrf'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateDirectory'
+      responses:
+        '201':
+          description: 已创建。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Directory'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '415':
+          $ref: '#/components/responses/Error415'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /directories/{id}:
+    patch:
+      summary: 改名目录
+      operationId: renameDirectory
+      parameters:
+        - $ref: '#/components/parameters/DirectoryId'
+        - $ref: '#/components/parameters/Csrf'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RenameDirectory'
+      responses:
+        '200':
+          description: 返回同一目录，其下属目录及文档保留。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Directory'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '415':
+          $ref: '#/components/responses/Error415'
+        '500':
+          $ref: '#/components/responses/Error500'
+    delete:
+      summary: 删除空目录
+      operationId: deleteDirectory
+      parameters:
+        - $ref: '#/components/parameters/DirectoryId'
+        - $ref: '#/components/parameters/Csrf'
+      responses:
+        '204':
+          description: 目录已删除。存在直接子目录或文档时返回 DIRECTORY_NOT_EMPTY。
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /directories/{id}/visibility:
+    patch:
+      summary: 设置目录的阅读可见性
+      operationId: updateDirectoryVisibility
+      parameters:
+        - $ref: '#/components/parameters/DirectoryId'
+        - $ref: '#/components/parameters/Csrf'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateReadVisibility'
+      responses:
+        '200':
+          description: 返回目录自身设置。隐藏后，其下节点在阅读端不可见，各节点自身设置保留。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadVisibility'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '415':
+          $ref: '#/components/responses/Error415'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /documents:
+    post:
+      summary: 创建草稿
+      operationId: createDocument
+      parameters:
+        - $ref: '#/components/parameters/Csrf'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateDocument'
+      responses:
+        '201':
+          description: 已创建。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DraftDocument'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '415':
+          $ref: '#/components/responses/Error415'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /documents/import:
+    post:
+      summary: 导入 Markdown
+      operationId: importDocument
+      parameters:
+        - $ref: '#/components/parameters/Csrf'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ImportDocument'
+      responses:
+        '201':
+          description: 已创建。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DraftDocument'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '415':
+          $ref: '#/components/responses/Error415'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /documents/{id}:
+    get:
+      summary: 查询已发布文档
+      description: 文档须已发布且自身和所有祖先目录均允许阅读。其他已存在文档返回 DOCUMENT_NOT_PUBLISHED。
+      operationId: getPublishedDocument
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      responses:
+        '200':
+          description: 请求成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublishedDocument'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '500':
+          $ref: '#/components/responses/Error500'
+    delete:
+      summary: 删除文档
+      operationId: deleteDocument
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+        - $ref: '#/components/parameters/Csrf'
+      responses:
+        '204':
+          description: 草稿、所有发布版本和搜索投影已删除。
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /documents/{id}/visibility:
+    patch:
+      summary: 设置文档的阅读可见性
+      operationId: updateDocumentVisibility
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+        - $ref: '#/components/parameters/Csrf'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateReadVisibility'
+      responses:
+        '200':
+          description: 返回文档自身设置。草稿修订号、发布状态和历史版本均保持原值。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadVisibility'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '415':
+          $ref: '#/components/responses/Error415'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /documents/{id}/draft:
+    get:
+      summary: 查询草稿
+      operationId: getDraft
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      responses:
+        '200':
+          description: 请求成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DraftDocument'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '500':
+          $ref: '#/components/responses/Error500'
+    put:
+      summary: 保存草稿
+      operationId: saveDraft
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+        - $ref: '#/components/parameters/Csrf'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SaveDraft'
+      responses:
+        '200':
+          description: 请求成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DraftDocument'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '415':
+          $ref: '#/components/responses/Error415'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /documents/{id}/publish:
+    post:
+      summary: 发布草稿
+      operationId: publishDocument
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+        - $ref: '#/components/parameters/Csrf'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PublishDraft'
+      responses:
+        '200':
+          description: 请求成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Publication'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '415':
+          $ref: '#/components/responses/Error415'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /documents/{id}/versions:
+    get:
+      summary: 分页查询历史版本
+      operationId: listVersions
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: 请求成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageOfVersions'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /documents/{id}/versions/{versionNo}:
+    get:
+      summary: 查询历史版本
+      operationId: getVersion
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+        - $ref: '#/components/parameters/VersionNo'
+      responses:
+        '200':
+          description: 请求成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VersionDetail'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /documents/{id}/versions/{versionNo}/restore:
+    post:
+      summary: 恢复历史版本到草稿
+      operationId: restoreVersion
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+        - $ref: '#/components/parameters/VersionNo'
+        - $ref: '#/components/parameters/Csrf'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RestoreVersion'
+      responses:
+        '200':
+          description: 请求成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DraftDocument'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '415':
+          $ref: '#/components/responses/Error415'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /search:
+    get:
+      summary: 搜索已发布文档
+      description: 计数和分页仅包含自身和所有祖先目录均允许阅读的已发布文档。
+      operationId: search
+      parameters:
+        - $ref: '#/components/parameters/Query'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: 请求成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageOfSearchHits'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '500':
+          $ref: '#/components/responses/Error500'
+components:
+  securitySchemes:
+    Session:
+      type: apiKey
+      in: cookie
+      name: JSESSIONID
+  parameters:
+    DirectoryId:
+      name: "id"
+      in: "path"
+      required: true
+      description: 普通目录的 UUID。系统根目录不可修改或删除。
+      schema: {"type":"string","format":"uuid"}
+    DocumentId:
+      name: "id"
+      in: "path"
+      required: true
+      schema: {"type":"string","format":"uuid"}
+    VersionNo:
+      name: "versionNo"
+      in: "path"
+      required: true
+      schema: {"type":"integer","minimum":1,"maximum":2147483647}
+    Csrf:
+      name: "X-CSRF-TOKEN"
+      in: "header"
+      required: true
+      description: "登录前和登录后分别获取令牌。"
+      schema: {"type":"string"}
+    Page:
+      name: "page"
+      in: "query"
+      required: false
+      description: "页码，从 1 开始。"
+      schema: {"type":"integer","minimum":1,"maximum":2147483647,"default":1}
+    Size:
+      name: "size"
+      in: "query"
+      required: false
+      description: "每页条数。"
+      schema: {"type":"integer","minimum":1,"maximum":100,"default":20}
+    View:
+      name: "view"
+      in: "query"
+      required: false
+      description: "目录树视图。"
+      schema: {"type":"string","enum":["read","manage"],"default":"read"}
+    Query:
+      name: "q"
+      in: "query"
+      required: true
+      description: "查询字面子串。"
+      schema: {"type":"string","minLength":1,"maxLength":100}
+  responses:
+    Error400:
+      description: 校验失败、文件格式错误或正文为空。
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    Error401:
+      description: 会话失效、尚未登录或凭据错误。
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    Error403:
+      description: CSRF 令牌无效。
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    Error404:
+      description: 目录、文档或版本不存在，或文档当前不可阅读。
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    Error409:
+      description: 同级目录重名、目录非空或草稿修订号冲突。
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    Error413:
+      description: 请求或正文超过大小限制。
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    Error415:
+      description: 请求 Content-Type 不受支持。
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    Error429:
+      description: 登录次数超过每分钟限制。
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    Error500:
+      description: 服务暂时无法处理请求。
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+  schemas:
+    CsrfToken:
+      type: "object"
+      required: ["headerName","token"]
+      properties:
+        headerName: {"type":"string"}
+        token: {"type":"string"}
+    Login:
+      type: "object"
+      required: ["username","password"]
+      properties:
+        username: {"type":"string"}
+        password: {"type":"string","format":"password"}
+    CurrentUser:
+      type: "object"
+      required: ["username"]
+      properties:
+        username: {"type":"string"}
+    CreateDirectory:
+      type: "object"
+      required: ["name"]
+      properties:
+        parentId: {"type":["string","null"],"format":"uuid"}
+        name: {"type":"string","minLength":1,"maxLength":80}
+    Directory:
+      type: "object"
+      required: ["id","parentId","name","visibleInRead"]
+      properties:
+        id: {"type":"string","format":"uuid"}
+        parentId: {"type":["string","null"],"format":"uuid"}
+        name: {"type":"string","minLength":1,"maxLength":80}
+        visibleInRead: {"type":"boolean"}
+    RenameDirectory:
+      type: "object"
+      required: ["name"]
+      properties:
+        name: {"type":"string","minLength":1,"maxLength":80}
+    UpdateReadVisibility:
+      type: "object"
+      required: ["visibleInRead"]
+      properties:
+        visibleInRead: {"type":"boolean"}
+    ReadVisibility:
+      type: "object"
+      required: ["id","visibleInRead"]
+      properties:
+        id: {"type":"string","format":"uuid"}
+        visibleInRead: {"type":"boolean"}
+    DirectoryNode:
+      type: "object"
+      required: ["type","id","name","children"]
+      properties:
+        type: {"const":"DIRECTORY"}
+        id: {"type":"string","format":"uuid"}
+        name: {"type":"string","minLength":1,"maxLength":80}
+        children: {"type":"array","items":{"$ref":"#/components/schemas/TreeNode"}}
+        visibleInRead: {"type":"boolean","description":"管理视图中的目录自身可见性。"}
+    DocumentNode:
+      type: "object"
+      required: ["type","id","title"]
+      properties:
+        type: {"const":"DOCUMENT"}
+        id: {"type":"string","format":"uuid"}
+        title: {"type":"string","minLength":1,"maxLength":120}
+        status: {"type":"string","enum":["DRAFT_ONLY","PUBLISHED","PENDING_CHANGES"]}
+        visibleInRead: {"type":"boolean","description":"管理视图中的文档自身可见性。"}
+    TreeNode:
+      oneOf: [{"$ref":"#/components/schemas/DirectoryNode"},{"$ref":"#/components/schemas/DocumentNode"}]
+    Tree:
+      type: "object"
+      required: ["items"]
+      properties:
+        items: {"type":"array","items":{"$ref":"#/components/schemas/TreeNode"}}
+    CreateDocument:
+      type: "object"
+      required: ["title"]
+      properties:
+        directoryId: {"type":["string","null"],"format":"uuid"}
+        title: {"type":"string","minLength":1,"maxLength":120}
+        markdown: {"type":"string","description":"换行统一为 LF，最多 512 KiB UTF-8，禁止 NUL。","default":""}
+    ImportDocument:
+      type: "object"
+      required: ["file"]
+      properties:
+        file: {"type":"string","format":"binary","description":"一个不超过 512 KiB 的 UTF-8 .md 文件。"}
+        directoryId: {"type":"string","format":"uuid"}
+        title: {"type":"string","minLength":1,"maxLength":120}
+    SaveDraft:
+      type: "object"
+      required: ["title","markdown","draftRevision"]
+      properties:
+        title: {"type":"string","minLength":1,"maxLength":120}
+        markdown: {"type":"string","description":"换行统一为 LF，最多 512 KiB UTF-8，禁止 NUL。"}
+        draftRevision: {"type":"integer","minimum":1,"maximum":2147483647}
+    PublishDraft:
+      type: "object"
+      required: ["draftRevision"]
+      properties:
+        draftRevision: {"type":"integer","minimum":1,"maximum":2147483647}
+        changeNote: {"type":["string","null"],"maxLength":300}
+    RestoreVersion:
+      type: "object"
+      required: ["draftRevision"]
+      properties:
+        draftRevision: {"type":"integer","minimum":1,"maximum":2147483647}
+    DraftDocument:
+      type: "object"
+      required: ["id","directoryId","title","markdown","draftRevision","publishedVersionNo","status","updatedAt"]
+      properties:
+        id: {"type":"string","format":"uuid"}
+        directoryId: {"type":["string","null"],"format":"uuid"}
+        title: {"type":"string","minLength":1,"maxLength":120}
+        markdown: {"type":"string","description":"换行统一为 LF，最多 512 KiB UTF-8，禁止 NUL。"}
+        draftRevision: {"type":"integer","minimum":1,"maximum":2147483647}
+        publishedVersionNo: {"type":["integer","null"],"minimum":1,"maximum":2147483647}
+        status: {"type":"string","enum":["DRAFT_ONLY","PUBLISHED","PENDING_CHANGES"]}
+        updatedAt: {"type":"string","format":"date-time"}
+    PublishedDocument:
+      type: "object"
+      required: ["id","directoryId","title","markdown","versionNo","publishedAt"]
+      properties:
+        id: {"type":"string","format":"uuid"}
+        directoryId: {"type":["string","null"],"format":"uuid"}
+        title: {"type":"string","minLength":1,"maxLength":120}
+        markdown: {"type":"string","description":"换行统一为 LF，最多 512 KiB UTF-8，禁止 NUL。"}
+        versionNo: {"type":"integer","minimum":1,"maximum":2147483647}
+        publishedAt: {"type":"string","format":"date-time"}
+    VersionSummary:
+      type: "object"
+      required: ["versionNo","title","publishedAt","publishedBy","changeNote"]
+      properties:
+        versionNo: {"type":"integer","minimum":1,"maximum":2147483647}
+        title: {"type":"string","minLength":1,"maxLength":120}
+        publishedAt: {"type":"string","format":"date-time"}
+        publishedBy: {"type":"string"}
+        changeNote: {"type":["string","null"],"maxLength":300}
+    VersionDetail:
+      type: "object"
+      required: ["id","directoryId","title","markdown","versionNo","publishedAt","publishedBy","changeNote"]
+      properties:
+        id: {"type":"string","format":"uuid"}
+        directoryId: {"type":["string","null"],"format":"uuid"}
+        title: {"type":"string","minLength":1,"maxLength":120}
+        markdown: {"type":"string","description":"换行统一为 LF，最多 512 KiB UTF-8，禁止 NUL。"}
+        versionNo: {"type":"integer","minimum":1,"maximum":2147483647}
+        publishedAt: {"type":"string","format":"date-time"}
+        publishedBy: {"type":"string"}
+        changeNote: {"type":["string","null"],"maxLength":300}
+    PageOfVersions:
+      type: "object"
+      required: ["items","page","size","total"]
+      properties:
+        items: {"type":"array","items":{"$ref":"#/components/schemas/VersionSummary"}}
+        page: {"type":"integer","minimum":1,"maximum":2147483647}
+        size: {"type":"integer","minimum":1,"maximum":100}
+        total: {"type":"integer","format":"int64","minimum":0}
+    Publication:
+      type: "object"
+      required: ["draftRevision","version","created"]
+      properties:
+        draftRevision: {"type":"integer","minimum":1,"maximum":2147483647}
+        version: {"$ref":"#/components/schemas/VersionSummary"}
+        created: {"type":"boolean"}
+    Breadcrumb:
+      type: "object"
+      required: ["id","name"]
+      properties:
+        id: {"type":"string","format":"uuid"}
+        name: {"type":"string","minLength":1,"maxLength":80}
+    SearchHit:
+      type: "object"
+      required: ["id","title","breadcrumb","snippet","versionNo","publishedAt"]
+      properties:
+        id: {"type":"string","format":"uuid"}
+        title: {"type":"string","minLength":1,"maxLength":120}
+        breadcrumb: {"type":"array","items":{"$ref":"#/components/schemas/Breadcrumb"}}
+        snippet: {"type":"string","maxLength":160}
+        versionNo: {"type":"integer","minimum":1,"maximum":2147483647}
+        publishedAt: {"type":"string","format":"date-time"}
+    PageOfSearchHits:
+      type: "object"
+      required: ["items","page","size","total"]
+      properties:
+        items: {"type":"array","items":{"$ref":"#/components/schemas/SearchHit"}}
+        page: {"type":"integer","minimum":1,"maximum":2147483647}
+        size: {"type":"integer","minimum":1,"maximum":100}
+        total: {"type":"integer","format":"int64","minimum":0}
+    ApiError:
+      type: "object"
+      required: ["code","message","traceId"]
+      properties:
+        code: {"type":"string"}
+        message: {"type":"string"}
+        traceId: {"type":"string"}
+        details: {"type":"object","required":[],"properties":{"currentDraftRevision":{"type":"integer","minimum":1,"maximum":2147483647},"fieldErrors":{"type":"array","items":{"type":"object","required":["field","message"],"properties":{"field":{"type":"string"},"message":{"type":"string"}}}}}}
