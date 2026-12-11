@@ -22,6 +22,7 @@ public final class Documents {
 
     public record Published(UUID id, UUID directoryId, String title, String markdown, int versionNo,
                             Instant publishedAt) {}
+    public record Export(String title, String markdown) {}
 
     public record VersionSummary(int versionNo, String title, Instant publishedAt, String publishedBy,
                                  String changeNote) {}

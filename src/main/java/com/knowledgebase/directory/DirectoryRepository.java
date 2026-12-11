@@ -79,6 +79,30 @@ public class DirectoryRepository {
         }
     }
 
+    boolean hasAncestor(UUID directoryId, UUID ancestorId) {
+        return jdbc.sql("""
+                WITH RECURSIVE ancestors (id, parent_id) AS (
+                    SELECT id, parent_id FROM kb_directory WHERE id = :directoryId
+                    UNION ALL
+                    SELECT d.id, d.parent_id FROM kb_directory d JOIN ancestors a ON d.id = a.parent_id
+                )
+                SELECT EXISTS (SELECT 1 FROM ancestors WHERE id = :ancestorId)
+                """).param("directoryId", directoryId.toString()).param("ancestorId", ancestorId.toString())
+                .query(Boolean.class).single();
+    }
+
+    boolean move(UUID id, UUID parentId, String name, byte[] key) {
+        try {
+            jdbc.sql("""
+                    UPDATE kb_directory SET parent_id = :parentId, name = :name, name_key = :key WHERE id = :id
+                    """).param("id", id.toString()).param("parentId", parentId.toString())
+                    .param("name", name).param("key", key).update();
+            return true;
+        } catch (DuplicateKeyException conflict) {
+            return false;
+        }
+    }
+
     void updateVisibility(UUID id, boolean visible) {
         jdbc.sql("UPDATE kb_directory SET visible_in_read = :visible WHERE id = :id")
                 .param("visible", visible).param("id", id.toString()).update();

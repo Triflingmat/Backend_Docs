@@ -12,6 +12,10 @@ public final class ApiText {
         return label("title", value, 120);
     }
 
+    public static String displayName(String value) {
+        return label("displayName", value, 80);
+    }
+
     public static String directoryName(String value) {
         String name = label("name", value, 80);
         if (name.indexOf('/') >= 0 || name.indexOf('\\') >= 0) {

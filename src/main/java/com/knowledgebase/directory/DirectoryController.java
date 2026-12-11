@@ -1,5 +1,6 @@
 package com.knowledgebase.directory;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.knowledgebase.shared.ApiException;
 import com.knowledgebase.shared.ReadVisibility;
 import jakarta.validation.Valid;
@@ -46,6 +47,11 @@ public class DirectoryController {
         return directories.rename(id, input.name());
     }
 
+    @PatchMapping(path = "/directories/{id}/location", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public DirectoryRepository.Directory move(@PathVariable UUID id, @RequestBody MoveDirectory input) {
+        return directories.move(id, input.parentId(), input.name());
+    }
+
     @PatchMapping(path = "/directories/{id}/visibility", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ReadVisibility updateVisibility(@PathVariable UUID id, @Valid @RequestBody ReadVisibility.Update input) {
         return directories.updateVisibility(id, input.visibleInRead());
@@ -59,4 +65,5 @@ public class DirectoryController {
 
     public record CreateDirectory(UUID parentId, String name) {}
     public record RenameDirectory(String name) {}
+    public record MoveDirectory(@JsonProperty(required = true) UUID parentId, String name) {}
 }

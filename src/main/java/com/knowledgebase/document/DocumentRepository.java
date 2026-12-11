@@ -4,6 +4,7 @@ import static com.knowledgebase.directory.DirectoryRepository.READABLE_DIRECTORI
 
 import com.knowledgebase.directory.DirectoryRepository;
 import com.knowledgebase.document.Documents.Draft;
+import com.knowledgebase.document.Documents.Export;
 import com.knowledgebase.document.Documents.Published;
 import com.knowledgebase.document.Documents.Status;
 import com.knowledgebase.document.Documents.TreeDocument;
@@ -55,6 +56,13 @@ public class DocumentRepository {
         return jdbc.sql(DRAFT_QUERY).param("id", id.toString()).query(DocumentRepository::mapDraft).optional();
     }
 
+    Optional<Export> export(UUID id) {
+        return jdbc.sql("SELECT draft_title, draft_markdown FROM kb_document WHERE id = :id")
+                .param("id", id.toString())
+                .query((row, index) -> new Export(row.getString("draft_title"), row.getString("draft_markdown")))
+                .optional();
+    }
+
     boolean lock(UUID id) {
         return jdbc.sql("SELECT id FROM kb_document WHERE id = :id FOR UPDATE")
                 .param("id", id.toString()).query(String.class).optional().isPresent();
@@ -82,12 +90,13 @@ public class DocumentRepository {
                 """).param("id", id.toString()).param("title", title).param("markdown", markdown).update();
     }
 
-    void insertVersion(Draft draft, int version, String username, String note) {
+    void insertVersion(Draft draft, int version, UUID accountId, String note) {
         jdbc.sql("""
                 INSERT INTO kb_document_version (document_id, version_no, title, markdown, published_by, change_note)
-                VALUES (:id, :version, :title, :markdown, (SELECT id FROM app_user WHERE username = :username), :note)
+                VALUES (:id, :version, :title, :markdown, :accountId, :note)
                 """).param("id", draft.id().toString()).param("version", version).param("title", draft.title())
-                .param("markdown", draft.markdown()).param("username", username).param("note", note, Types.VARCHAR)
+                .param("markdown", draft.markdown()).param("accountId", accountId.toString())
+                .param("note", note, Types.VARCHAR)
                 .update();
     }
 

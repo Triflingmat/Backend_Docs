@@ -57,6 +57,29 @@ public class DirectoryService {
                 normalized, current.visibleInRead());
     }
 
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public DirectoryRepository.Directory move(UUID id, UUID parentId, String name) {
+        requireBusinessId(id);
+        String normalized = ApiText.directoryName(name);
+        UUID root = DirectoryRepository.storedId(null);
+        // Serialize moves before reading the ancestry so competing moves cannot both pass the cycle check.
+        directories.lock(root).orElseThrow();
+        UUID parent = DirectoryRepository.storedId(parentId);
+        if (parentId != null && (root.equals(parent) || !directories.lockParent(parent))) {
+            throw new ApiException(404, "PARENT_DIRECTORY_NOT_FOUND", "目标父目录不存在。");
+        }
+        var current = lockBusinessDirectory(id);
+        boolean parentChanged = !parent.equals(current.parentId());
+        if (parentChanged && directories.hasAncestor(parent, id)) {
+            throw new ApiException(409, "DIRECTORY_MOVE_CYCLE", "不能将目录移动到自身或下级目录。");
+        }
+        if ((parentChanged || !normalized.equals(current.name()))
+                && !directories.move(id, parent, normalized, ApiText.directoryKey(normalized))) {
+            throw nameConflict();
+        }
+        return new DirectoryRepository.Directory(id, parentId, normalized, current.visibleInRead());
+    }
+
     @Transactional
     public ReadVisibility updateVisibility(UUID id, boolean visible) {
         var current = lockBusinessDirectory(id);
@@ -75,10 +98,14 @@ public class DirectoryService {
     }
 
     private DirectoryRepository.Directory lockBusinessDirectory(UUID id) {
+        requireBusinessId(id);
+        return directories.lock(id).orElseThrow(DirectoryService::missingDirectory);
+    }
+
+    private static void requireBusinessId(UUID id) {
         if (DirectoryRepository.externalId(id) == null) {
             throw ApiException.invalid("id", "不能修改或删除系统根目录。");
         }
-        return directories.lock(id).orElseThrow(DirectoryService::missingDirectory);
     }
 
     private static ApiException missingDirectory() {

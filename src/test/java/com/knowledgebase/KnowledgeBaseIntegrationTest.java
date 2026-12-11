@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -15,7 +16,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.knowledgebase.search.SearchService;
 import java.nio.charset.StandardCharsets;
-import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.Map;
@@ -38,7 +38,6 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
-import org.testcontainers.containers.MySQLContainer;
 
 @SpringBootTest(properties = {
         "KB_INITIAL_USERNAME=owner",
@@ -51,7 +50,7 @@ class KnowledgeBaseIntegrationTest {
     private static final String AUTH = API + "/auth";
     private static final String DOCS = API + "/documents";
     private static final String DIRECTORIES = API + "/directories";
-    private static String externalDatabase;
+    private static final IntegrationDatabase database = new IntegrationDatabase();
 
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
@@ -60,49 +59,12 @@ class KnowledgeBaseIntegrationTest {
 
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry registry) throws SQLException {
-        String externalUrl = System.getenv("KB_TEST_DB_URL");
-        if (externalUrl != null && !externalUrl.isBlank()) {
-            int parameters = externalUrl.indexOf('?');
-            String address = parameters < 0 ? externalUrl : externalUrl.substring(0, parameters);
-            String options = parameters < 0 ? "" : externalUrl.substring(parameters);
-            int databaseStart = address.indexOf('/', "jdbc:mysql://".length());
-            String host = databaseStart < 0 ? address + "/" : address.substring(0, databaseStart + 1);
-            String database = "kb_test_" + UUID.randomUUID().toString().replace("-", "");
-            externalSql("CREATE DATABASE " + database + " CHARACTER SET utf8mb4");
-            externalDatabase = database;
-            registry.add("spring.datasource.url", () -> host + database + options);
-            registry.add("spring.datasource.username", KnowledgeBaseIntegrationTest::testUsername);
-            registry.add("spring.datasource.password", KnowledgeBaseIntegrationTest::testPassword);
-        } else {
-            var mysql = new MySQLContainer<>("mysql:8.4")
-                    .withUrlParam("sslMode", "DISABLED").withUrlParam("allowPublicKeyRetrieval", "true");
-            mysql.start();
-            registry.add("spring.datasource.url", mysql::getJdbcUrl);
-            registry.add("spring.datasource.username", mysql::getUsername);
-            registry.add("spring.datasource.password", mysql::getPassword);
-        }
+        database.configure(registry);
     }
 
     @AfterAll
     static void dropExternalTestDatabase() throws SQLException {
-        if (externalDatabase != null) {
-            externalSql("DROP DATABASE " + externalDatabase);
-        }
-    }
-
-    private static void externalSql(String sql) throws SQLException {
-        try (var connection = DriverManager.getConnection(System.getenv("KB_TEST_DB_URL"), testUsername(), testPassword());
-             var statement = connection.createStatement()) {
-            statement.executeUpdate(sql);
-        }
-    }
-
-    private static String testUsername() {
-        return System.getenv().getOrDefault("KB_TEST_DB_USERNAME", "root");
-    }
-
-    private static String testPassword() {
-        return System.getenv().getOrDefault("KB_TEST_DB_PASSWORD", "");
+        database.close();
     }
 
     @Test
@@ -153,6 +115,14 @@ class KnowledgeBaseIntegrationTest {
                 .andExpect(jsonPath("$.publishedVersionNo").isEmpty()).andReturn(), "id");
         mvc.perform(get(DOCS + "/" + id).session(auth.session()))
                 .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("DOCUMENT_NOT_PUBLISHED"));
+        String export = DOCS + "/" + id + "/export";
+        mvc.perform(get(export)).andExpect(status().isUnauthorized());
+        mvc.perform(get(export).session(auth.session()))
+                .andExpect(status().isOk()).andExpect(content().contentType("text/markdown;charset=UTF-8"))
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(header().string("Content-Disposition",
+                        "attachment; filename=\"document.md\"; filename*=UTF-8''%E7%AC%94%E8%AE%B0.md"))
+                .andExpect(content().bytes("# 标题\n正文\n句子".getBytes(StandardCharsets.UTF_8)));
         mvc.perform(get(API + "/tree").session(auth.session()))
                 .andExpect(jsonPath("$.items[?(@.id == '%s')]".formatted(parent)).isEmpty());
         mvc.perform(get(API + "/tree").param("view", "manage").session(auth.session()))
@@ -166,6 +136,21 @@ class KnowledgeBaseIntegrationTest {
         mvc.perform(get(API + "/search").param("q", "句子").session(auth.session()))
                 .andExpect(jsonPath("$.items[0].breadcrumb[0].id").value(parent))
                 .andExpect(jsonPath("$.items[0].breadcrumb[1].id").value(child));
+        mvc.perform(get(export).session(auth.session())).andExpect(status().isOk())
+                .andExpect(content().bytes("# 标题\n正文\n句子".getBytes(StandardCharsets.UTF_8)));
+        mvc.perform(write(auth, patch(DOCS + "/" + id + "/visibility"), Map.of("visibleInRead", false)))
+                .andExpect(status().isOk());
+        mvc.perform(write(auth, put(DOCS + "/" + id + "/draft"), Map.of(
+                "title", "新标题", "markdown", "未发布修改", "draftRevision", 2))).andExpect(status().isOk());
+        mvc.perform(get(export).session(auth.session())).andExpect(status().isOk())
+                .andExpect(content().bytes("未发布修改".getBytes(StandardCharsets.UTF_8)));
+        mvc.perform(get(DOCS + "/" + id + "/draft").session(auth.session()))
+                .andExpect(jsonPath("$.draftRevision").value(3)).andExpect(jsonPath("$.publishedVersionNo").value(1));
+        String empty = create(auth, "空文档", "");
+        mvc.perform(get(DOCS + "/" + empty + "/export").session(auth.session()))
+                .andExpect(status().isOk()).andExpect(content().bytes(new byte[0]));
+        mvc.perform(get(DOCS + "/" + UUID.randomUUID() + "/export").session(auth.session()))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("DOCUMENT_NOT_FOUND"));
     }
 
     @Test
@@ -197,7 +182,7 @@ class KnowledgeBaseIntegrationTest {
     @Test
     void keepsPublishedContentSeparateAndRestoresHistory() throws Exception {
         Token auth = login();
-        String id = create(auth, "Markdown first", """
+        String original = """
                 橙色知识库 [表格链接](https://example.test/path)
 
                 | 表头 |
@@ -207,7 +192,8 @@ class KnowledgeBaseIntegrationTest {
                 ~~~
                 getValue(%_)
                 ~~~
-                """);
+                """;
+        String id = create(auth, "Markdown first", original);
         String doc = DOCS + "/" + id;
         mvc.perform(get(doc + "/versions").session(auth.session())).andExpect(jsonPath("$.total").value(0));
         mvc.perform(write(auth, post(doc + "/publish"), Map.of("draftRevision", 1, "changeNote", " 示例 ")))
@@ -231,6 +217,22 @@ class KnowledgeBaseIntegrationTest {
                 .andExpect(jsonPath("$.items[0].versionNo").value(1));
         mvc.perform(write(auth, post(doc + "/publish"), Map.of("draftRevision", 3)))
                 .andExpect(jsonPath("$.version.versionNo").value(2));
+        String historyExport = doc + "/versions/1/export";
+        mvc.perform(get(historyExport)).andExpect(status().isUnauthorized());
+        mvc.perform(write(auth, patch(doc + "/visibility"), Map.of("visibleInRead", false))).andExpect(status().isOk());
+        mvc.perform(get(historyExport).session(auth.session())).andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(header().string("Content-Disposition",
+                        "attachment; filename=\"document-V1.md\"; filename*=UTF-8''Markdown%20first-V1.md"))
+                .andExpect(content().contentType("text/markdown;charset=UTF-8"))
+                .andExpect(content().bytes(original.getBytes(StandardCharsets.UTF_8)));
+        mvc.perform(get(doc + "/versions/0/export").session(auth.session())).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        mvc.perform(get(doc + "/versions/3/export").session(auth.session())).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("VERSION_NOT_FOUND"));
+        mvc.perform(get(doc + "/draft").session(auth.session())).andExpect(jsonPath("$.draftRevision").value(4))
+                .andExpect(jsonPath("$.publishedVersionNo").value(2)).andExpect(jsonPath("$.markdown").value("新正文甲"));
+        mvc.perform(write(auth, patch(doc + "/visibility"), Map.of("visibleInRead", true))).andExpect(status().isOk());
         mvc.perform(write(auth, post(doc + "/versions/1/restore"), Map.of("draftRevision", 4)))
                 .andExpect(jsonPath("$.draftRevision").value(5)).andExpect(jsonPath("$.title").value("Markdown first"));
         mvc.perform(write(auth, post(doc + "/versions/1/restore"), Map.of("draftRevision", 5)))
@@ -388,7 +390,7 @@ class KnowledgeBaseIntegrationTest {
         mvc.perform(auth.apply(delete(childPath))).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("DIRECTORY_NOT_EMPTY"));
         mvc.perform(auth.apply(delete(doc))).andExpect(status().isNoContent());
-        for (String detail : new String[]{"", "/draft", "/versions", "/versions/1", "/versions/2"}) {
+        for (String detail : new String[]{"", "/draft", "/versions", "/versions/1", "/versions/2", "/versions/1/export"}) {
             mvc.perform(get(doc + detail).session(auth.session())).andExpect(status().isNotFound())
                     .andExpect(jsonPath("$.code").value("DOCUMENT_NOT_FOUND"));
         }

@@ -2,6 +2,7 @@ package com.knowledgebase.document;
 
 import com.knowledgebase.directory.DirectoryService;
 import com.knowledgebase.document.Documents.Draft;
+import com.knowledgebase.document.Documents.Export;
 import com.knowledgebase.document.Documents.Publication;
 import com.knowledgebase.document.Documents.Published;
 import com.knowledgebase.document.Documents.Status;
@@ -44,6 +45,10 @@ public class DocumentService {
         return documents.draft(id).orElseThrow(DocumentService::missingDocument);
     }
 
+    public Export export(UUID id) {
+        return documents.export(id).orElseThrow(DocumentService::missingDocument);
+    }
+
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Published published(UUID id) {
         return documents.published(id).orElseThrow(() -> {
@@ -73,7 +78,7 @@ public class DocumentService {
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public Publication publish(UUID id, int revision, String changeNote, String username) {
+    public Publication publish(UUID id, int revision, String changeNote, UUID accountId) {
         String note = ApiText.changeNote(changeNote);
         Draft draft = lockDraft(id, revision);
         if (draft.markdown().codePoints().allMatch(ApiText::isWhitespace)) {
@@ -83,7 +88,7 @@ public class DocumentService {
             return new Publication(draft.draftRevision(), version(id, draft.publishedVersionNo()).summary(), false);
         }
         int versionNo = draft.publishedVersionNo() == null ? 1 : Math.incrementExact(draft.publishedVersionNo());
-        documents.insertVersion(draft, versionNo, username, note);
+        documents.insertVersion(draft, versionNo, accountId, note);
         VersionDetail version = version(id, versionNo);
         search.index(version);
         documents.setPublishedVersion(id, versionNo);

@@ -64,6 +64,120 @@ paths:
           $ref: '#/components/responses/Error401'
         '500':
           $ref: '#/components/responses/Error500'
+  /auth/profile:
+    patch:
+      summary: 更新个人资料
+      description: 修改登录账号时验证当前密码，保留当前会话和 CSRF 令牌，并使其他旧会话失效。
+      operationId: updateProfile
+      parameters:
+        - $ref: '#/components/parameters/Csrf'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProfile'
+      responses:
+        '200':
+          $ref: '#/components/responses/CurrentUser'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '415':
+          $ref: '#/components/responses/Error415'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /auth/password:
+    put:
+      summary: 修改登录密码
+      description: 保留当前会话和 CSRF 令牌，并使其他旧会话失效。
+      operationId: updatePassword
+      parameters:
+        - $ref: '#/components/parameters/Csrf'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdatePassword'
+      responses:
+        '204':
+          description: 操作成功。
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '415':
+          $ref: '#/components/responses/Error415'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /auth/avatar:
+    get:
+      summary: 获取当前账号的头像
+      operationId: getAvatar
+      parameters:
+        - name: v
+          in: query
+          description: 头像版本，可使用 avatarUrl 中的值。
+          schema: {type: string, pattern: '^[A-Za-z0-9_-]+$'}
+      responses:
+        '200':
+          description: 当前头像。
+          content:
+            image/jpeg: {}
+            image/png: {}
+            image/webp: {}
+        '401':
+          $ref: '#/components/responses/Error401'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '500':
+          $ref: '#/components/responses/Error500'
+    post:
+      summary: 上传当前账号的头像
+      description: 支持 JPG、PNG 和 WebP。单文件最多 512 KiB，宽高各不超过 2048 像素。动画各帧合计最多 16,777,216 像素。
+      operationId: uploadAvatar
+      parameters:
+        - $ref: '#/components/parameters/Csrf'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: {type: string, format: binary}
+      responses:
+        '200':
+          $ref: '#/components/responses/CurrentUser'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '415':
+          $ref: '#/components/responses/Error415'
+        '500':
+          $ref: '#/components/responses/Error500'
   /auth/logout:
     post:
       summary: 退出登录
@@ -189,6 +303,51 @@ paths:
           $ref: '#/components/responses/Error404'
         '409':
           $ref: '#/components/responses/Error409'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /directories/{id}/location:
+    patch:
+      summary: 移动目录并设置名称
+      description: 目录及其下属内容保留原 UUID，阅读可见性按新祖先关系计算。parentId 为 null 表示移至根目录。
+      operationId: moveDirectory
+      parameters:
+        - $ref: '#/components/parameters/DirectoryId'
+        - $ref: '#/components/parameters/Csrf'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MoveDirectory'
+      responses:
+        '200':
+          description: 返回移动后的目录。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Directory'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          description: 目录不存在（DIRECTORY_NOT_FOUND），或目标父目录不存在（PARENT_DIRECTORY_NOT_FOUND）。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: 不能移入自身或其下级目录（DIRECTORY_MOVE_CYCLE），或目标位置存在同名目录（DIRECTORY_NAME_CONFLICT）。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '415':
+          $ref: '#/components/responses/Error415'
         '500':
           $ref: '#/components/responses/Error500'
   /directories/{id}/visibility:
@@ -366,6 +525,31 @@ paths:
           $ref: '#/components/responses/Error415'
         '500':
           $ref: '#/components/responses/Error500'
+  /documents/{id}/export:
+    get:
+      summary: 下载最新保存的 Markdown 正文
+      description: 适用于仅草稿、已发布、有未发布修改的文档及隐藏文档。空文档下载为空文件。
+      operationId: exportDocument
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      responses:
+        '200':
+          description: UTF-8 Markdown 文件。
+          headers:
+            Content-Disposition:
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, const: no-store}
+          content:
+            'text/markdown; charset=UTF-8': {}
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '500':
+          $ref: '#/components/responses/Error500'
   /documents/{id}/draft:
     get:
       summary: 查询草稿
@@ -503,6 +687,36 @@ paths:
           $ref: '#/components/responses/Error404'
         '500':
           $ref: '#/components/responses/Error500'
+  /documents/{id}/versions/{versionNo}/export:
+    get:
+      summary: 下载指定历史版本的 Markdown 正文
+      description: 读取指定的发布快照。附件名包含版本标题和版本号，例如 开发参考-V2.md。
+      operationId: exportDocumentVersion
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+        - $ref: '#/components/parameters/VersionNo'
+      responses:
+        '200':
+          description: UTF-8 Markdown 文件。
+          headers:
+            Content-Disposition:
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, const: no-store}
+          content:
+            'text/markdown; charset=UTF-8': {}
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '404':
+          description: 文档不存在（DOCUMENT_NOT_FOUND）或没有此版本（VERSION_NOT_FOUND）。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '500':
+          $ref: '#/components/responses/Error500'
   /documents/{id}/versions/{versionNo}/restore:
     post:
       summary: 恢复历史版本到草稿
@@ -616,8 +830,14 @@ components:
       description: "查询字面子串。"
       schema: {"type":"string","minLength":1,"maxLength":100}
   responses:
+    CurrentUser:
+      description: 请求成功。
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/CurrentUser'
     Error400:
-      description: 校验失败、文件格式错误或正文为空。
+      description: 校验失败、文件格式错误、正文为空或当前密码不匹配。
       content:
         application/json:
           schema:
@@ -635,13 +855,13 @@ components:
           schema:
             $ref: '#/components/schemas/ApiError'
     Error404:
-      description: 目录、文档或版本不存在，或文档当前不可阅读。
+      description: 目录、文档、版本或头像不存在，或文档当前不可阅读。
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/ApiError'
     Error409:
-      description: 同级目录重名、目录非空或草稿修订号冲突。
+      description: 登录账号冲突、同级目录重名、目录非空或草稿修订号冲突。
       content:
         application/json:
           schema:
@@ -659,7 +879,7 @@ components:
           schema:
             $ref: '#/components/schemas/ApiError'
     Error429:
-      description: 登录次数超过每分钟限制。
+      description: 登录请求或当前密码验证次数超过频率限制。
       content:
         application/json:
           schema:
@@ -685,9 +905,24 @@ components:
         password: {"type":"string","format":"password"}
     CurrentUser:
       type: "object"
-      required: ["username"]
+      required: ["username","displayName","avatarUrl"]
       properties:
         username: {"type":"string"}
+        displayName: {"type":["string","null"]}
+        avatarUrl: {"type":["string","null"],"format":"uri-reference"}
+    UpdateProfile:
+      type: object
+      required: [displayName, username]
+      properties:
+        displayName: {type: string, description: 去除首尾空白后为 1 至 80 个 Unicode 码点。}
+        username: {type: string, description: 登录账号，去除首尾空白后为 1 至 255 个 Unicode 码点。}
+        currentPassword: {type: string, format: password, description: 修改登录账号时必填。}
+    UpdatePassword:
+      type: object
+      required: [currentPassword, newPassword]
+      properties:
+        currentPassword: {type: string, format: password}
+        newPassword: {type: string, format: password, description: 非空白，UTF-8 编码最多 72 字节。}
     CreateDirectory:
       type: "object"
       required: ["name"]
@@ -706,6 +941,12 @@ components:
       type: "object"
       required: ["name"]
       properties:
+        name: {"type":"string","minLength":1,"maxLength":80}
+    MoveDirectory:
+      type: "object"
+      required: ["parentId","name"]
+      properties:
+        parentId: {"type":["string","null"],"format":"uuid"}
         name: {"type":"string","minLength":1,"maxLength":80}
     UpdateReadVisibility:
       type: "object"

@@ -14,6 +14,11 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.context.DelegatingSecurityContextRepository;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.security.web.context.RequestAttributeSecurityContextRepository;
+import org.springframework.security.web.context.SecurityContextRepository;
+import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
 
 @Configuration
@@ -26,8 +31,16 @@ public class SecurityConfig {
     }
 
     @Bean
-    SecurityFilterChain security(HttpSecurity http, ApiErrors errors) throws Exception {
+    SecurityContextRepository securityContexts() {
+        return new DelegatingSecurityContextRepository(new RequestAttributeSecurityContextRepository(),
+                new HttpSessionSecurityContextRepository());
+    }
+
+    @Bean
+    SecurityFilterChain security(HttpSecurity http, Accounts accounts, ApiErrors errors,
+            SecurityContextRepository contexts) throws Exception {
         return http
+                .securityContext(context -> context.securityContextRepository(contexts))
                 .csrf(csrf -> csrf
                         .csrfTokenRepository(new HttpSessionCsrfTokenRepository())
                         .requireCsrfProtectionMatcher(request -> {
@@ -65,10 +78,11 @@ public class SecurityConfig {
                         }))
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint((request, response, failure) -> errors.write(request, response,
-                                new ApiException(401, "UNAUTHENTICATED", "请先登录。")))
+                                Accounts.unauthenticated()))
                         .accessDeniedHandler((request, response, failure) -> errors.write(request, response,
                                 new ApiException(403, "CSRF_INVALID", "CSRF 令牌无效，请重新获取。"))))
                 .addFilterBefore(new LoginAttemptFilter(errors), UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(new AccountSessionFilter(accounts, errors), CsrfFilter.class)
                 .addFilterAfter(new JsonRequestLimitFilter(errors), AuthorizationFilter.class)
                 .build();
     }
