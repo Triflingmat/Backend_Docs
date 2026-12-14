@@ -1,6 +1,8 @@
 package com.knowledgebase.document;
 
 import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 
 public final class Documents {
@@ -35,5 +37,9 @@ public final class Documents {
     }
 
     public record Publication(int draftRevision, VersionSummary version, boolean created) {}
+    public record WritingDay(LocalDate date, long documentCount) {}
+    public record WritingActivity(LocalDate startDate, LocalDate endDate, String timeZone, long totalDocuments,
+                                  int writingDays, int consecutiveDays, List<WritingDay> days) {}
+
     public record TreeDocument(UUID id, UUID directoryId, String title, Status status, Boolean visibleInRead) {}
 }

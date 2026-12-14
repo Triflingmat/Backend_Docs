@@ -3,6 +3,7 @@ package com.knowledgebase;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.util.UUID;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.testcontainers.containers.MySQLContainer;
 
@@ -14,14 +15,18 @@ final class IntegrationDatabase implements AutoCloseable {
     private MySQLContainer<?> mysql;
 
     void configure(DynamicPropertyRegistry registry) throws SQLException {
+        var dataSource = start();
+        registry.add("spring.datasource.url", dataSource::getUrl);
+        registry.add("spring.datasource.username", dataSource::getUsername);
+        registry.add("spring.datasource.password", dataSource::getPassword);
+    }
+
+    DriverManagerDataSource start() throws SQLException {
         if (externalUrl == null || externalUrl.isBlank()) {
             mysql = new MySQLContainer<>("mysql:8.4")
                     .withUrlParam("sslMode", "DISABLED").withUrlParam("allowPublicKeyRetrieval", "true");
             mysql.start();
-            registry.add("spring.datasource.url", mysql::getJdbcUrl);
-            registry.add("spring.datasource.username", mysql::getUsername);
-            registry.add("spring.datasource.password", mysql::getPassword);
-            return;
+            return new DriverManagerDataSource(mysql.getJdbcUrl(), mysql.getUsername(), mysql.getPassword());
         }
         int parameters = externalUrl.indexOf('?');
         String address = parameters < 0 ? externalUrl : externalUrl.substring(0, parameters);
@@ -31,9 +36,7 @@ final class IntegrationDatabase implements AutoCloseable {
         String database = "kb_test_" + UUID.randomUUID().toString().replace("-", "");
         externalSql("CREATE DATABASE " + database + " CHARACTER SET utf8mb4");
         externalDatabase = database;
-        registry.add("spring.datasource.url", () -> host + database + options);
-        registry.add("spring.datasource.username", () -> username);
-        registry.add("spring.datasource.password", () -> password);
+        return new DriverManagerDataSource(host + database + options, username, password);
     }
 
     @Override

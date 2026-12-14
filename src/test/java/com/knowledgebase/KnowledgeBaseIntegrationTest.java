@@ -14,10 +14,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.knowledgebase.auth.Accounts;
 import com.knowledgebase.search.SearchService;
+import com.knowledgebase.shared.DatabaseValues;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -33,6 +37,9 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -56,6 +63,7 @@ class KnowledgeBaseIntegrationTest {
     @Autowired ObjectMapper json;
     @Autowired JdbcClient jdbc;
     @Autowired SearchService search;
+    @Autowired Accounts accounts;
 
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry registry) throws SQLException {
@@ -273,6 +281,8 @@ class KnowledgeBaseIntegrationTest {
             }
         }
         mvc.perform(get(doc + "/versions").session(auth.session())).andExpect(jsonPath("$.total").value(1));
+        assertThat(jdbc.sql("SELECT version_no FROM kb_document_publication WHERE document_id = :id")
+                .param("id", id).query(Integer.class).list()).containsExactly(1);
     }
 
     @Test
@@ -327,7 +337,8 @@ class KnowledgeBaseIntegrationTest {
     @Test
     void rollsBackPublicationWhenProjectionFails() throws Exception {
         Token auth = login();
-        String doc = DOCS + "/" + create(auth, "Rollback original", "rollbackOriginal");
+        String id = create(auth, "Rollback original", "rollbackOriginal");
+        String doc = DOCS + "/" + id;
         mvc.perform(write(auth, post(doc + "/publish"), Map.of("draftRevision", 1))).andExpect(status().isOk());
         mvc.perform(write(auth, put(doc + "/draft"),
                 Map.of("title", "Rejected projection", "markdown", "rollbackRejected", "draftRevision", 2)))
@@ -342,6 +353,8 @@ class KnowledgeBaseIntegrationTest {
                     .andExpect(jsonPath("$.publishedVersionNo").value(1));
             mvc.perform(get(API + "/search").param("q", "rollbackOriginal").session(auth.session()))
                     .andExpect(jsonPath("$.items[0].versionNo").value(1));
+            assertThat(jdbc.sql("SELECT version_no FROM kb_document_publication WHERE document_id = :id")
+                    .param("id", id).query(Integer.class).list()).containsExactly(1);
         } finally {
             jdbc.sql("ALTER TABLE kb_search_entry DROP CHECK test_search_failure").update();
         }
@@ -521,6 +534,92 @@ class KnowledgeBaseIntegrationTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.versionNo").value(2));
         mvc.perform(get(API + "/search").param("q", term).session(auth.session()))
                 .andExpect(jsonPath("$.total").value(4));
+    }
+
+    @Test
+    void countsEveryPublicationByShanghaiDateAndRetainsDeletedHistory() throws Exception {
+        String path = DOCS + "/writing-activity";
+        mvc.perform(get(path)).andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"))
+                .andExpect(jsonPath("$.traceId").isNotEmpty());
+        // Reuse the stored principal to avoid consuming the suite's login rate limit.
+        var principal = accounts.loadUserByUsername("owner");
+        var context = SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(principal, null, principal.getAuthorities()));
+        var session = new MockHttpSession();
+        session.setAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY, context);
+        Token auth = csrf(session);
+        var zone = ZoneId.of("Asia/Shanghai");
+        var beforeRequest = LocalDate.now(zone);
+        JsonNode baseline = body(mvc.perform(get(path).session(session)).andExpect(status().isOk()).andReturn());
+        var today = LocalDate.parse(baseline.get("endDate").asText());
+        var start = LocalDate.parse(baseline.get("startDate").asText());
+        assertThat(today).isIn(beforeRequest, LocalDate.now(zone));
+        assertThat(start).isEqualTo(today.plusDays(1).minusYears(1));
+
+        String first = create(auth, "多版本文档", "第一版");
+        String hidden = create(auth, "阅读页隐藏", "仍计入统计");
+        String other = create(auth, "连续编写", "连续");
+        String boundary = create(auth, "起始日发布", "计入统计");
+        String removed = create(auth, "永久删除", "删除后仍计入统计");
+        String future = create(auth, "统计截止日之后发布", "超出统计窗口");
+        String expired = create(auth, "统计起始日之前发布", "超出统计窗口");
+        String old = create(auth, "统计期前创建", "旧草稿");
+        create(auth, "未发布", "草稿");
+        jdbc.sql("UPDATE kb_document SET created_at = :at WHERE id = :id")
+                .param("at", DatabaseValues.utcDateTime(start.atStartOfDay(zone).toInstant().minusNanos(1000)))
+                .param("id", old).update();
+        for (String id : new String[] {first, hidden, other, boundary, removed, future, expired, old}) {
+            mvc.perform(write(auth, post(DOCS + "/" + id + "/publish"), Map.of("draftRevision", 1)))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.created").value(true));
+        }
+        mvc.perform(write(auth, patch(DOCS + "/" + hidden + "/visibility"), Map.of("visibleInRead", false)))
+                .andExpect(status().isOk());
+        mvc.perform(write(auth, put(DOCS + "/" + first + "/draft"), Map.of(
+                "title", "多版本文档", "markdown", "发布第二版", "draftRevision", 2)))
+                .andExpect(status().isOk());
+        mvc.perform(write(auth, post(DOCS + "/" + first + "/publish"), Map.of("draftRevision", 3)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.version.versionNo").value(2));
+        mvc.perform(write(auth, post(DOCS + "/" + first + "/publish"), Map.of("draftRevision", 4)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.created").value(false));
+
+        for (var item : Map.of(first, today.minusDays(5), hidden, today.minusDays(5), old, today.minusDays(5),
+                other, today.minusDays(6), boundary, start, removed, today.minusDays(7),
+                future, today.plusDays(1), expired, start.minusDays(1)).entrySet()) {
+            setPublicationDate(item.getKey(), 1, item.getValue(), zone);
+        }
+        setPublicationDate(first, 2, today.minusDays(4), zone);
+
+        var beforeDeletion = body(mvc.perform(get(path).session(auth.session()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.timeZone").value(zone.getId()))
+                .andExpect(jsonPath("$.totalDocuments").value(baseline.get("totalDocuments").asInt() + 7))
+                .andExpect(jsonPath("$.writingDays").value(baseline.get("writingDays").asInt() + 5))
+                .andExpect(jsonPath("$.days[0].date").value(start.toString()))
+                .andExpect(jsonPath("$.days[1].date").value(today.minusDays(7).toString()))
+                .andExpect(jsonPath("$.days[2].date").value(today.minusDays(6).toString()))
+                .andExpect(jsonPath("$.days[3].date").value(today.minusDays(5).toString()))
+                .andExpect(jsonPath("$.days[3].documentCount").value(3))
+                .andExpect(jsonPath("$.days[4].date").value(today.minusDays(4).toString()))
+                .andExpect(jsonPath("$.days[4].documentCount").value(1))
+                .andReturn());
+        // Other tests may have published today. The latest streak then remains the baseline streak.
+        int expectedStreak = baseline.get("days").isEmpty() ? 4 : baseline.get("consecutiveDays").asInt();
+        assertThat(beforeDeletion.get("consecutiveDays").asInt()).isEqualTo(expectedStreak);
+
+        for (String id : new String[] {first, removed}) {
+            mvc.perform(auth.apply(delete(DOCS + "/" + id))).andExpect(status().isNoContent());
+            mvc.perform(get(DOCS + "/" + id + "/versions").session(auth.session())).andExpect(status().isNotFound());
+        }
+        var afterDeletion = body(mvc.perform(get(path).session(auth.session())).andExpect(status().isOk()).andReturn());
+        assertThat(afterDeletion).isEqualTo(beforeDeletion);
+    }
+
+    private void setPublicationDate(String documentId, int version, LocalDate date, ZoneId zone) {
+        int updated = jdbc.sql("UPDATE kb_document_publication SET published_at = :at WHERE document_id = :id AND version_no = :version")
+                .param("at", DatabaseValues.utcDateTime(date.atStartOfDay(zone).toInstant()))
+                .param("id", documentId).param("version", version).update();
+        assertThat(updated).isEqualTo(1);
     }
 
     private MockMultipartFile file(String filename, byte[] bytes) {

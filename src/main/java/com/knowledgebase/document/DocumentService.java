@@ -8,11 +8,16 @@ import com.knowledgebase.document.Documents.Published;
 import com.knowledgebase.document.Documents.Status;
 import com.knowledgebase.document.Documents.VersionDetail;
 import com.knowledgebase.document.Documents.VersionSummary;
+import com.knowledgebase.document.Documents.WritingActivity;
+import com.knowledgebase.document.Documents.WritingDay;
 import com.knowledgebase.search.SearchService;
 import com.knowledgebase.shared.ApiException;
 import com.knowledgebase.shared.ApiText;
+import com.knowledgebase.shared.DatabaseValues;
 import com.knowledgebase.shared.Page;
 import com.knowledgebase.shared.ReadVisibility;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -21,6 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class DocumentService {
+    private static final ZoneId WRITING_ZONE = ZoneId.of("Asia/Shanghai");
     private final DocumentRepository documents;
     private final DirectoryService directories;
     private final SearchService search;
@@ -39,6 +45,30 @@ public class DocumentService {
         UUID id = UUID.randomUUID();
         documents.insert(id, directory, cleanTitle, normalized);
         return draft(id);
+    }
+
+    public WritingActivity writingActivity() {
+        var endDate = LocalDate.now(WRITING_ZONE);
+        var endExclusive = endDate.plusDays(1);
+        var startDate = endExclusive.minusYears(1);
+        var from = startDate.atStartOfDay(WRITING_ZONE);
+        var until = endExclusive.atStartOfDay(WRITING_ZONE);
+        var days = documents.writingDays(DatabaseValues.utcDateTime(from.toInstant()),
+                DatabaseValues.utcDateTime(until.toInstant()), from.getOffset().getId());
+
+        int consecutiveDays = 0;
+        if (!days.isEmpty()) {
+            LocalDate expected = days.getLast().date();
+            for (WritingDay day : days.reversed()) {
+                if (!day.date().equals(expected)) {
+                    break;
+                }
+                consecutiveDays++;
+                expected = expected.minusDays(1);
+            }
+        }
+        return new WritingActivity(startDate, endDate, WRITING_ZONE.getId(),
+                days.stream().mapToLong(WritingDay::documentCount).sum(), days.size(), consecutiveDays, days);
     }
 
     public Draft draft(UUID id) {

@@ -196,7 +196,7 @@ paths:
   /tree:
     get:
       summary: 查询目录树
-      description: 管理视图返回所有目录与文档及节点自身的 visibleInRead。阅读视图仅显示允许阅读的已发布文档及其祖先目录。
+      description: 管理视图返回所有业务目录和文档及节点自身的 visibleInRead，包含未发布和在阅读页隐藏的节点。系统根目录不出现在结果中。阅读视图仅显示允许阅读的已发布文档及其祖先目录。
       operationId: getTree
       parameters:
         - $ref: '#/components/parameters/View'
@@ -448,6 +448,27 @@ paths:
           $ref: '#/components/responses/Error413'
         '415':
           $ref: '#/components/responses/Error415'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /documents/writing-activity:
+    get:
+      summary: 读取过去一年的文档编写统计
+      operationId: getWritingActivity
+      description: >
+        统计窗口以 Asia/Shanghai 的当天为截止日，以截止日的下一天往前推一年为起始日，
+        包含两个边界日期。统计期内每成功生成一个发布版本就按其发布日期计一次，
+        同一文档的多个版本分别计数，文档删除后保留已登记的发布次数。
+        文档创建时间和阅读可见性不影响统计，草稿保存、未生成新版本的重复发布和失败发布均不计数。
+        没有记录时，三个统计值均为 0，days 为空数组。
+      responses:
+        '200':
+          description: 编写汇总与有记录的日期。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WritingActivity'
+        '401':
+          $ref: '#/components/responses/Error401'
         '500':
           $ref: '#/components/responses/Error500'
   /documents/{id}:
@@ -984,6 +1005,25 @@ components:
       required: ["items"]
       properties:
         items: {"type":"array","items":{"$ref":"#/components/schemas/TreeNode"}}
+    WritingActivity:
+      type: object
+      required: [startDate, endDate, timeZone, totalDocuments, writingDays, consecutiveDays, days]
+      properties:
+        startDate: {type: string, format: date, description: 起始日期，包含当天。}
+        endDate: {type: string, format: date, description: 截止日期，包含当天。}
+        timeZone: {type: string, const: Asia/Shanghai}
+        totalDocuments: {type: integer, format: int64, minimum: 0, description: 统计期内成功生成的发布版本总数。}
+        writingDays: {type: integer, minimum: 0}
+        consecutiveDays: {type: integer, minimum: 0, description: 从最新有记录的日期向前连续计数。}
+        days:
+          type: array
+          description: 仅含计数大于零的自然日，按日期升序。
+          items:
+            type: object
+            required: [date, documentCount]
+            properties:
+              date: {type: string, format: date}
+              documentCount: {type: integer, format: int64, minimum: 1, description: 当天成功生成的发布版本数。}
     CreateDocument:
       type: "object"
       required: ["title"]

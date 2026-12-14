@@ -1,6 +1,8 @@
 spring:
+  config:
+    import: 'optional:file:.env[.properties]'
   datasource:
-    url: jdbc:mysql://localhost:3306/knowledge_base
+    url: jdbc:mysql://39.106.151.177:3306/knowledge_base
     username: knowledge_base
     hikari:
       connection-init-sql: "SET SESSION time_zone = '+00:00'"

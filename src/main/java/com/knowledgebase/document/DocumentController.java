@@ -6,6 +6,7 @@ import com.knowledgebase.document.Documents.Publication;
 import com.knowledgebase.document.Documents.Published;
 import com.knowledgebase.document.Documents.VersionDetail;
 import com.knowledgebase.document.Documents.VersionSummary;
+import com.knowledgebase.document.Documents.WritingActivity;
 import com.knowledgebase.shared.ApiException;
 import com.knowledgebase.shared.Page;
 import com.knowledgebase.shared.ReadVisibility;
@@ -61,6 +62,11 @@ public class DocumentController {
         }
         var content = MarkdownImport.read(files.getFirst(), title);
         return documents.create(directoryId, content.title(), content.markdown());
+    }
+
+    @GetMapping("/writing-activity")
+    public WritingActivity writingActivity() {
+        return documents.writingActivity();
     }
 
     @GetMapping("/{id}")
