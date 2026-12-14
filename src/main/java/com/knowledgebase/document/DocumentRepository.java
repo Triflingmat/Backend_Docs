@@ -4,16 +4,20 @@ import static com.knowledgebase.directory.DirectoryRepository.READABLE_DIRECTORI
 
 import com.knowledgebase.directory.DirectoryRepository;
 import com.knowledgebase.document.Documents.Draft;
+import com.knowledgebase.document.Documents.Export;
 import com.knowledgebase.document.Documents.Published;
 import com.knowledgebase.document.Documents.Status;
 import com.knowledgebase.document.Documents.TreeDocument;
 import com.knowledgebase.document.Documents.VersionDetail;
 import com.knowledgebase.document.Documents.VersionSummary;
+import com.knowledgebase.document.Documents.WritingDay;
 import com.knowledgebase.shared.DatabaseValues;
 import com.knowledgebase.shared.Page;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -55,6 +59,13 @@ public class DocumentRepository {
         return jdbc.sql(DRAFT_QUERY).param("id", id.toString()).query(DocumentRepository::mapDraft).optional();
     }
 
+    Optional<Export> export(UUID id) {
+        return jdbc.sql("SELECT draft_title, draft_markdown FROM kb_document WHERE id = :id")
+                .param("id", id.toString())
+                .query((row, index) -> new Export(row.getString("draft_title"), row.getString("draft_markdown")))
+                .optional();
+    }
+
     boolean lock(UUID id) {
         return jdbc.sql("SELECT id FROM kb_document WHERE id = :id FOR UPDATE")
                 .param("id", id.toString()).query(String.class).optional().isPresent();
@@ -82,13 +93,22 @@ public class DocumentRepository {
                 """).param("id", id.toString()).param("title", title).param("markdown", markdown).update();
     }
 
-    void insertVersion(Draft draft, int version, String username, String note) {
+    void insertVersion(Draft draft, int version, UUID accountId, String note) {
+        String documentId = draft.id().toString();
         jdbc.sql("""
                 INSERT INTO kb_document_version (document_id, version_no, title, markdown, published_by, change_note)
-                VALUES (:id, :version, :title, :markdown, (SELECT id FROM app_user WHERE username = :username), :note)
-                """).param("id", draft.id().toString()).param("version", version).param("title", draft.title())
-                .param("markdown", draft.markdown()).param("username", username).param("note", note, Types.VARCHAR)
+                VALUES (:id, :version, :title, :markdown, :accountId, :note)
+                """).param("id", documentId).param("version", version).param("title", draft.title())
+                .param("markdown", draft.markdown()).param("accountId", accountId.toString())
+                .param("note", note, Types.VARCHAR)
                 .update();
+
+        jdbc.sql("""
+                INSERT INTO kb_document_publication (document_id, version_no, published_at)
+                SELECT document_id, version_no, published_at
+                FROM kb_document_version
+                WHERE document_id = :id AND version_no = :version
+                """).param("id", documentId).param("version", version).update();
     }
 
     void setPublishedVersion(UUID id, int version) {
@@ -134,6 +154,18 @@ public class DocumentRepository {
                 .query((row, index) -> new VersionSummary(row.getInt("version_no"), row.getString("title"),
                         DatabaseValues.utcInstant(row, "published_at"), row.getString("username"), row.getString("change_note"))).list();
         return page.result(versions, total);
+    }
+
+    List<WritingDay> writingDays(LocalDateTime from, LocalDateTime until, String offset) {
+        return jdbc.sql("""
+                SELECT DATE(CONVERT_TZ(published_at, '+00:00', :offset)) AS writing_date, COUNT(*) AS document_count
+                FROM kb_document_publication
+                WHERE published_at >= :from AND published_at < :until
+                GROUP BY writing_date
+                ORDER BY writing_date
+                """).param("from", from).param("until", until).param("offset", offset)
+                .query((row, index) -> new WritingDay(row.getObject("writing_date", LocalDate.class),
+                        row.getLong("document_count"))).list();
     }
 
     public List<TreeDocument> treeDocuments(boolean management) {

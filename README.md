@@ -9,7 +9,7 @@
 Windows PowerShell 示例。使用能够访问目标库的 MySQL 账号，首次启动另外设置网站登录账号。
 
 ~~~powershell
-$env:SPRING_DATASOURCE_URL = 'jdbc:mysql://localhost:3306/knowledge_base'
+$env:SPRING_DATASOURCE_URL = 'jdbc:mysql://39.106.151.177:3306/knowledge_base'
 $env:SPRING_DATASOURCE_USERNAME = Read-Host 'MySQL 用户名'
 $dbPassword = Read-Host 'MySQL 密码' -AsSecureString
 $env:SPRING_DATASOURCE_PASSWORD = [System.Net.NetworkCredential]::new('', $dbPassword).Password
@@ -20,6 +20,8 @@ $env:KB_INITIAL_PASSWORD = [System.Net.NetworkCredential]::new('', $initialPassw
 ~~~
 
 macOS 或 Linux 配置同名环境变量后运行 ./mvnw spring-boot:run。API 默认监听 8080，健康检查默认在环回地址的 8081 端口提供，路径为 /actuator/health。
+
+从项目根目录启动时，也可在本地 `.env` 文件中设置 `spring.datasource.password`。该文件由 Git 忽略，运行配置中的 `SPRING_DATASOURCE_PASSWORD` 优先于文件中的值。
 
 PowerShell 设置的环境变量作用于该窗口及其启动的子进程。通过 IntelliJ IDEA 的运行按钮启动时，在 Maven 运行配置的「修改选项 → 环境变量」里单独设置上述变量，项目目录设为本目录，JRE 选 Java 21，命令行填入 spring-boot:run。项目也将 spring-boot:run 设为 Maven 默认目标。若启动日志显示 Communications link failure，先确认 MySQL 服务在 JDBC 地址监听，再检查库名和凭据。
 
@@ -41,9 +43,11 @@ MySQL 错误 1045 且日志包含 using password: NO 时，启动进程没有收
 
 生产环境可通过 SPRING_FLYWAY_USER 和 SPRING_FLYWAY_PASSWORD 为 Flyway 配置有 DDL 权限的独立账号，应用账号使用业务所需的读写权限。连接池以 UTC 设置应用的 MySQL 会话。部署时确认 max_allowed_packet 可容纳正文和搜索投影，设置为 4 MiB 或更高。
 
+升级时，Flyway V4 会从仍保留的所有发布版本回填发布统计。升级前已永久删除且数据库中没有版本记录的发布历史无法回填。升级后，新版本与发布统计在同一事务写入，删除文档会保留发布统计记录。
+
 上线前按项目约定确认 Spring Boot 3.5 系列的后续安全维护安排。应用日志记录请求 ID、路径模板、HTTP 状态和耗时，生产环境避免开启会记录业务 SQL 参数的日志。
 
-MySQL 备份包含账号、目录、草稿、历史快照、搜索投影和 Flyway 历史。使用 mysqldump --single-transaction --no-tablespaces --set-gtid-purged=OFF 生成逻辑备份，在独立实例中通过 mysql 客户端恢复到空数据库。将测试应用连接到恢复后的库，检查迁移和健康状态，再验证登录、阅读、历史、草稿和搜索。
+MySQL 备份包含账号、目录、草稿、历史快照、发布统计记录、搜索投影和 Flyway 历史。使用 mysqldump --single-transaction --no-tablespaces --set-gtid-purged=OFF 生成逻辑备份，在独立实例中通过 mysql 客户端恢复到空数据库。将测试应用连接到恢复后的库，检查迁移和健康状态，再验证登录、阅读、历史、草稿和搜索。
 
 从旧版 PostgreSQL 切换时，需要在独立的 MySQL 库初始化结构并另行迁移账号、目录、草稿和发布快照，保留 UUID、时间和版本关系。搜索投影可从迁移后的快照重新生成。
 

@@ -2,16 +2,22 @@ package com.knowledgebase.document;
 
 import com.knowledgebase.directory.DirectoryService;
 import com.knowledgebase.document.Documents.Draft;
+import com.knowledgebase.document.Documents.Export;
 import com.knowledgebase.document.Documents.Publication;
 import com.knowledgebase.document.Documents.Published;
 import com.knowledgebase.document.Documents.Status;
 import com.knowledgebase.document.Documents.VersionDetail;
 import com.knowledgebase.document.Documents.VersionSummary;
+import com.knowledgebase.document.Documents.WritingActivity;
+import com.knowledgebase.document.Documents.WritingDay;
 import com.knowledgebase.search.SearchService;
 import com.knowledgebase.shared.ApiException;
 import com.knowledgebase.shared.ApiText;
+import com.knowledgebase.shared.DatabaseValues;
 import com.knowledgebase.shared.Page;
 import com.knowledgebase.shared.ReadVisibility;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -20,6 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class DocumentService {
+    private static final ZoneId WRITING_ZONE = ZoneId.of("Asia/Shanghai");
     private final DocumentRepository documents;
     private final DirectoryService directories;
     private final SearchService search;
@@ -40,8 +47,36 @@ public class DocumentService {
         return draft(id);
     }
 
+    public WritingActivity writingActivity() {
+        var endDate = LocalDate.now(WRITING_ZONE);
+        var endExclusive = endDate.plusDays(1);
+        var startDate = endExclusive.minusYears(1);
+        var from = startDate.atStartOfDay(WRITING_ZONE);
+        var until = endExclusive.atStartOfDay(WRITING_ZONE);
+        var days = documents.writingDays(DatabaseValues.utcDateTime(from.toInstant()),
+                DatabaseValues.utcDateTime(until.toInstant()), from.getOffset().getId());
+
+        int consecutiveDays = 0;
+        if (!days.isEmpty()) {
+            LocalDate expected = days.getLast().date();
+            for (WritingDay day : days.reversed()) {
+                if (!day.date().equals(expected)) {
+                    break;
+                }
+                consecutiveDays++;
+                expected = expected.minusDays(1);
+            }
+        }
+        return new WritingActivity(startDate, endDate, WRITING_ZONE.getId(),
+                days.stream().mapToLong(WritingDay::documentCount).sum(), days.size(), consecutiveDays, days);
+    }
+
     public Draft draft(UUID id) {
         return documents.draft(id).orElseThrow(DocumentService::missingDocument);
+    }
+
+    public Export export(UUID id) {
+        return documents.export(id).orElseThrow(DocumentService::missingDocument);
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -73,7 +108,7 @@ public class DocumentService {
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public Publication publish(UUID id, int revision, String changeNote, String username) {
+    public Publication publish(UUID id, int revision, String changeNote, UUID accountId) {
         String note = ApiText.changeNote(changeNote);
         Draft draft = lockDraft(id, revision);
         if (draft.markdown().codePoints().allMatch(ApiText::isWhitespace)) {
@@ -83,7 +118,7 @@ public class DocumentService {
             return new Publication(draft.draftRevision(), version(id, draft.publishedVersionNo()).summary(), false);
         }
         int versionNo = draft.publishedVersionNo() == null ? 1 : Math.incrementExact(draft.publishedVersionNo());
-        documents.insertVersion(draft, versionNo, username, note);
+        documents.insertVersion(draft, versionNo, accountId, note);
         VersionDetail version = version(id, versionNo);
         search.index(version);
         documents.setPublishedVersion(id, versionNo);
